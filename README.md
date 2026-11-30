@@ -8,15 +8,16 @@
 </p>
 
 <p align="center">
-  <b>Collect</b> system, application, and security signals in one click (no installation or 24/7 agent required).<br />
-  <b>Analyze</b> real-time incident data locally (<code>eprobe</code> Text Console) or online (<code>eprobe.io</code> Web Console) in a <b>Single Pane of Glass</b>.<br />
-  <b>Export</b> an <b>Anonymized AI Bundle</b> (IPs &amp; secrets masked) for root-cause evaluation with <b>Claude, ChatGPT, Gemini &amp; Ollama</b>.
+  <b>Collect</b> kernel, application, and security signals on demand (no installation or 24/7 daemon required).<br />
+  <b>Analyze</b> live telemetry locally in the terminal TUI or online in the <code>eprobe.io</code> Web Console.<br />
+  <b>Export</b> a single-file sanitized <b>AI Report (<code>.md</code>)</b> (IPs &amp; secrets masked in-browser) for <b>Claude, ChatGPT, Gemini &amp; Ollama</b>.
 </p>
 
 <p align="center">
   <a href="https://github.com/eprobe-dev/eprobe/releases"><b>📦 GitHub Releases</b></a> &nbsp;•&nbsp;
   <a href="https://github.com/eprobe-dev/eprobe-modules"><b>🧩 eBPF Probe Sources (Dual MIT/GPL)</b></a> &nbsp;•&nbsp;
   <a href="#-live-demo-the-3-am-ghost-latency-checkout-outage"><b>🎬 Live Demo</b></a> &nbsp;•&nbsp;
+  <a href="#-benchmarks-eprobe-vs-strace"><b>📊 Benchmarks</b></a> &nbsp;•&nbsp;
   <a href="#-quick-start"><b>⚡ Quick Start</b></a> &nbsp;•&nbsp;
   <a href="#-tactical-incident-recipes"><b>🚨 Incident Recipes</b></a> &nbsp;•&nbsp;
   <a href="#-tui-navigation--shortcuts"><b>⌨️ Keybindings</b></a> &nbsp;•&nbsp;
@@ -77,15 +78,15 @@ sudo eprobe run app/docker-monitor
 
 ---
 
-## 🎯 Why eprobe? The Three Core Pillars
+## 🎯 Why eprobe?
 
-When standard monitoring platforms (Datadog, Grafana) alert that a server is failing, they rarely show the kernel-level root cause. Legacy CLI tools (`top`, `strace`, `tcpdump`) are fragmented and risky under load. **eprobe** is an **open-source**, on-demand diagnostic tool that unifies host signals and **Diagnostic Modules** into a **Single Pane of Glass**:
+Standard observability stacks alert that a service is slow or failing, while legacy host tools (`top`, `strace`, `tcpdump`) fragment investigation or stall production threads under `ptrace`. **eprobe** runs read-only CO-RE eBPF probes on demand without leaving background daemons behind:
 
-| Pillar | How eprobe Solves It |
+| Capability | How eprobe Works |
 | :--- | :--- |
-| ⚡ **On-Demand & Zero Agents Left Behind** | Single statically compiled open-source binary (&lt;25MB). Loads read-only eBPF **Diagnostic Modules** on demand with **&lt;1% CPU overhead** and **zero 24/7 background daemons**. Clean detach with `Ctrl+C` or `q` unloads probes instantly. |
-| 🖥️ **Single Pane of Glass (Local TUI or Web UI)** | Correlates CPU & thread locks, system security & audit, disk I/O, network/TLS traffic, and Docker/MySQL apps in real time—viewable locally in the `eprobe` Text Console or online in the `eprobe.io` Web Console. |
-| 🤖 **Anonymized AI Bundle (IPs & Secrets Masked)** | One-click `.zip` export (`00_PROMPT_COPY_PASTE.md` + `01_EXECUTIVE_SUMMARY.md`) with automatic IP, token, and password masking—ready for **Claude, ChatGPT, Gemini & Ollama** with **zero data leaks**. |
+| ⚡ **On-Demand Single Binary** | Statically compiled `&lt;25MB` binary for Linux 5.8+ CO-RE (no `clang`, `llvm`, or kernel headers required on target hosts). Attaches without `ptrace` pauses and detaches cleanly on `Ctrl+C` or `q`. |
+| 🖥️ **Local TUI or Live Web Console** | Correlates CPU/locks, failing syscalls, disk I/O, TLS/HTTP traffic, Docker/MySQL metrics, and exec audit in the terminal Bubbletea TUI or online in the `eprobe.io` Web Console. |
+| 🤖 **Client-Side Sanitized AI Report (`.md`)** | Generates a single-file Markdown report in-browser with automatic masking of IPs, Bearer tokens, passwords, and SQL literals—zero server storage, ready for **Claude, ChatGPT, Gemini, or local Ollama**. |
 
 ### 📸 Interactive Terminal Console in Action
 
@@ -96,6 +97,24 @@ When standard monitoring platforms (Datadog, Grafana) alert that a server is fai
 <p align="center">
   <em>Interactive multi-page Bubbletea TUI running live on Linux 7.0: isolating microsecond futex lock contention victims &amp; latency histograms (left) and OpenSSL uprobe-decrypted HTTPS API endpoints &amp; traffic streams without TLS proxy certificates (right).</em>
 </p>
+
+---
+
+## 📊 Benchmarks: `eprobe` vs. `strace`
+
+Measured on a **2-vCPU KVM VM** (`Rocky Linux 10.3`, kernel `6.12.0-264.16.1.el10_3.x86_64`) against a Go HTTP microservice performing `stat`/`open`/`read`/`close` per request (`c=32`, `15s` measured window after `2s` warmup):
+
+| Metric | Baseline | `strace -f -T -e trace=network,file -o /dev/null` | `eprobe perf/stall-tracer` | `eprobe sys/syscall-xray` (`-output json`) |
+| :--- | ---: | ---: | ---: | ---: |
+| **Throughput (RPS)** | **66,269** | **4,806** (`-92.75%`, `13.8x` slower) | **64,372** (`-2.86%`, **`13.4x` > `strace`**) | **39,747** (**`8.27x` > `strace`**) |
+| **p95 Latency** | 1.40 ms | **41.05 ms** (`29.4x`) | **1.42 ms** (`1.02x`) | **1.91 ms** (`1.37x`) |
+| **p99 Latency** | 2.69 ms | **56.41 ms** (`20.9x`) | **2.72 ms** (`1.01x`) | **2.96 ms** (`1.10x`, **`19.1x` < `strace`**) |
+| **Target CPU (`% 1 core`)** | 81.93% | 37.72% (stalled on ptrace) | 81.95% | 79.52% |
+| **Tracer CPU (`% 1 core`)** | 0.00% | **31.59%** | **0.00%** | 27.57% |
+
+> **Notes:**
+> - In Run C (`sys/syscall-xray`), Go's `epoll_ctl` on regular files returns `EPERM` on every request, causing `eprobe` to serialize **676,666 JSON event lines** over 15s (accounting for the userspace tracer CPU) while still keeping `p99` tail latency under `3 ms`.
+> - All **8/8** `.epm` modules passed live kernel verifier load and clean detach on kernel `6.12.0-264.16.1.el10_3.x86_64`.
 
 ---
 
@@ -189,7 +208,7 @@ When running in interactive TUI mode (`eprobe run <module>`), navigate smoothly 
 
 ## ☁️ Live Web Collaboration & SaaS Streaming
 
-Need to triage collaboratively with your distributed incident response team? Stream live telemetry to the browser-based Web Inspector at `eprobe.io` *(Web Console currently in private beta)*:
+Need to triage collaboratively or export a sanitized `.md` AI Report from your browser? Stream live telemetry to `https://eprobe.io` (includes **Free 15-Minute Solo Web Console** sessions with no signup, plus **Team War-Room** shared URLs):
 
 ```bash
 # Extract live kernel telemetry to collaborative Web Diagnostic View
